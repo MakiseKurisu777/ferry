@@ -258,7 +258,7 @@ enum FerryTagger {
         session.outputFileType = .m4a
 
         var items: [AVMutableMetadataItem] = []
-        func add(_ identifier: String, _ value: Any) {
+        func add(_ identifier: String, _ value: (any NSCopying & NSObjectProtocol)?) {
             let item = AVMutableMetadataItem()
             item.identifier = AVMetadataIdentifier(rawValue: identifier)
             item.value = value
