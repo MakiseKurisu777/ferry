@@ -14,6 +14,9 @@ struct FerryTransferView: View {
     @State private var preflights: [Int: FerryPreflight] = [:]
     @State private var basket: [FerrySong] = []
     @State private var showConfirm = false
+    @State private var confirmSongs: [FerrySong] = []
+    @State private var probing: Set<Int> = []
+    @State private var probes: [Int: (source: String, quality: String)] = [:]
     @State private var quality: AudioQuality = .exhigh
 
     var body: some View {
@@ -77,7 +80,7 @@ struct FerryTransferView: View {
                 }
             }
             .sheet(isPresented: $showConfirm) {
-                FerryConfirmSheet(songs: basket, quality: quality, preflights: preflights) {
+                FerryConfirmSheet(songs: confirmSongs, quality: quality, preflights: preflights) {
                     let songs = basket
                     basket.removeAll()
                     Task { await coordinator.enqueue(songs, quality: quality) }
@@ -99,6 +102,12 @@ struct FerryTransferView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(song.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                        Text("QQ")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
                         if song.isPaid {
                             Text("VIP")
                                 .font(.system(size: 9, weight: .bold))
@@ -170,6 +179,21 @@ struct FerryTransferView: View {
                     Text("预检中…").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            if let probe = probes[song.id] {
+                detailLine("音源", "\(probe.source) · \(probe.quality)")
+            }
+            if probing.contains(song.id) {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("正在测试解析…").font(.caption2).foregroundStyle(.secondary)
+                }
+            } else {
+                Button(probes[song.id] == nil ? "测试解析（不下载）" : "重新测试") {
+                    probeSource(song)
+                }
+                .font(.caption2)
+                .buttonStyle(.borderless)
+            }
             Button {
                 toggleBasket(song)
             } label: {
@@ -206,6 +230,7 @@ struct FerryTransferView: View {
                 .font(.footnote)
             Button {
                 if prefs.confirmBeforeUpload {
+                    confirmSongs = basket
                     loadMissingPreflights()
                     showConfirm = true
                 } else {
@@ -253,6 +278,22 @@ struct FerryTransferView: View {
             Task {
                 let result = await FerryPreflightService.check(song)
                 await MainActor.run { preflights[song.id] = result }
+            }
+        }
+    }
+
+    private func probeSource(_ song: FerrySong) {
+        guard !probing.contains(song.id) else { return }
+        probing.insert(song.id)
+        Task {
+            let result = await FerryPreflightService.probeSource(song, quality: quality)
+            await MainActor.run {
+                probing.remove(song.id)
+                if let result {
+                    probes[song.id] = result
+                } else {
+                    errorMessage = "「\(song.name)」解析失败：换个音源或稍后再试"
+                }
             }
         }
     }
