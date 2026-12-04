@@ -12,13 +12,13 @@ public struct FerryRootView: View {
 
     public var body: some View {
         TabView {
-            Text("转存")
+            FerryTransferView()
                 .tabItem { Label("转存", systemImage: "arrow.down.circle") }
-            Text("任务")
+            FerryTasksView()
                 .tabItem { Label("任务", systemImage: "list.bullet.rectangle") }
-            Text("音源")
+            FerrySourcesView()
                 .tabItem { Label("音源", systemImage: "antenna.radiowaves.left.and.right") }
-            Text("设置")
+            FerrySettingsView()
                 .tabItem { Label("设置", systemImage: "gearshape") }
         }
         .environmentObject(player)
