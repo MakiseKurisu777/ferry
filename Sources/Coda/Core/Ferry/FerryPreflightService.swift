@@ -119,7 +119,8 @@ enum FerryPreflightService {
     }
 
     /// 只在用户点「测试解析」时调用：真正跑一次音源解析，报告应答的脚本与音质。
-    static func probeSource(_ song: FerrySong, quality: AudioQuality) async -> (source: String, quality: String)? {
+    static func probeSource(_ song: FerrySong, quality: AudioQuality,
+                            only scriptID: String? = nil) async -> (source: String, quality: String)? {
         let source = CustomUnblockSource()
         guard await source.isAvailable() else { return nil }
         var query = UnblockQuery(origin: .qq, title: song.name, artists: song.artistList,
@@ -127,7 +128,7 @@ enum FerryPreflightService {
         query.qqMid = song.mid
         query.qqMediaMid = song.mediaMid
         query.platformSongID = song.id
-        guard let result = try? await source.resolveWithSource(query, quality: quality) else { return nil }
+        guard let result = try? await source.resolveWithSource(query, quality: quality, only: scriptID) else { return nil }
         let qualityText = result.stream.title ?? result.stream.quality?.displayName ?? "未知音质"
         return (result.source, qualityText)
     }
