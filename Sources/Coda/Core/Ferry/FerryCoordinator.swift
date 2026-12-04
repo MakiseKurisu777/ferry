@@ -127,6 +127,7 @@ final class FerryCoordinator: ObservableObject {
     private var queue: [UUID] = []
     private var worker: Task<Void, Never>?
     private var samples: [UUID: (date: Date, bytes: Int64)] = [:]
+    private var batchIDs: Set<UUID> = []
     private var cloudKeys: Set<String> = []
     private var cloudIndexLoaded = false
     private let historyURL: URL
@@ -156,6 +157,7 @@ final class FerryCoordinator: ObservableObject {
             let task = FerryTask(id: UUID(), song: song, quality: quality)
             tasks.insert(task, at: 0)
             queue.append(task.id)
+            batchIDs.insert(task.id)
             queued += 1
         }
         if queued > 0 { startIfNeeded() }
@@ -447,8 +449,9 @@ final class FerryCoordinator: ObservableObject {
 
     private func notifyBatchFinishedIfNeeded() async {
         guard FerryPreferences.shared.notifyOnFinish else { return }
-        let finished = tasks.filter { $0.phase.isTerminal }
+        let finished = tasks.filter { batchIDs.contains($0.id) && $0.phase.isTerminal }
         guard !finished.isEmpty else { return }
+        defer { batchIDs.removeAll() }
         let ok = finished.filter { $0.phase == .done }.count
         let failed = finished.count - ok
         #if canImport(UserNotifications)
