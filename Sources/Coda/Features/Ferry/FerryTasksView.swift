@@ -104,6 +104,9 @@ struct FerryTasksView: View {
                 if let quality = task.servedQuality {
                     Text(quality).font(.caption2).foregroundStyle(.secondary)
                 }
+                if let tagged = task.tagged {
+                    Text(tagged).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
                 Spacer()
                 if task.phase == .failed {
                     Button("重试") { coordinator.retry(task.id) }
@@ -121,6 +124,11 @@ struct FerryTasksView: View {
 
             if expanded == task.id {
                 VStack(alignment: .leading, spacing: 4) {
+                    if let preferred = task.preferredSourceName {
+                        Text("指定音源：\(preferred)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach(task.log) { entry in
                         HStack(alignment: .top, spacing: 6) {
                             Text(entry.at, style: .time)
