@@ -18,6 +18,8 @@ struct FerryTransferView: View {
     @State private var probing: Set<Int> = []
     @State private var probes: [Int: (source: String, quality: String)] = [:]
     @State private var quality: AudioQuality = .exhigh
+    @State private var sourceID: String?
+    @State private var sourceName: String?
 
     var body: some View {
         NavigationStack {
@@ -80,10 +82,11 @@ struct FerryTransferView: View {
                 }
             }
             .sheet(isPresented: $showConfirm) {
-                FerryConfirmSheet(songs: confirmSongs, quality: quality, preflights: preflights) {
+                FerryConfirmSheet(songs: confirmSongs, quality: quality, preflights: preflights,
+                                  sourceID: $sourceID, sourceName: $sourceName) {
                     let songs = basket
                     basket.removeAll()
-                    Task { await coordinator.enqueue(songs, quality: quality) }
+                    Task { await coordinator.enqueue(songs, quality: quality, sourceID: sourceID, sourceName: sourceName) }
                 }
             }
             .onAppear { quality = prefs.defaultQuality }
@@ -161,14 +164,14 @@ struct FerryTransferView: View {
     private func expanded(_ song: FerrySong) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if let preflight = preflights[song.id] {
-                detailLine("封面", preflight.coverAvailable ? "QQ 侧有封面，但云盘只显示网易云匹配到的封面" : "QQ 侧没有封面")
+                detailLine("封面", preflight.coverAvailable ? "有，转存时写进文件，云盘可见" : "没有，云盘会是默认封面")
                 detailLine("歌词", preflight.lyricsAvailable
-                           ? (preflight.lyricsPreview.map { "有，示例：\($0)" } ?? "有")
+                           ? (preflight.lyricsPreview.map { "有，转存时写入，示例：\($0)" } ?? "有，转存时写入")
                            : "没有")
                 if let match = preflight.catalogMatch {
                     detailLine("云库", "匹配到「\(match.name)」- \(match.artist)，上传后会有封面歌词、可收藏")
                 } else {
-                    detailLine("云库", "未匹配，上传后是灰色歌手、无封面歌词，且不能加入歌单")
+                    detailLine("云库", "未匹配：封面歌词靠文件内嵌标签，歌手仍是灰色，不能加入歌单")
                 }
                 if let maxQuality = preflight.maxQuality {
                     detailLine("音质", "当前音源最高 \(maxQuality.displayName)")
@@ -236,7 +239,7 @@ struct FerryTransferView: View {
                 } else {
                     let songs = basket
                     basket.removeAll()
-                    Task { await coordinator.enqueue(songs, quality: quality) }
+                    Task { await coordinator.enqueue(songs, quality: quality, sourceID: sourceID, sourceName: sourceName) }
                 }
             } label: {
                 Text("转存").fontWeight(.semibold)
@@ -286,13 +289,15 @@ struct FerryTransferView: View {
         guard !probing.contains(song.id) else { return }
         probing.insert(song.id)
         Task {
-            let result = await FerryPreflightService.probeSource(song, quality: quality)
+            let result = await FerryPreflightService.probeSource(song, quality: quality, only: sourceID)
             await MainActor.run {
                 probing.remove(song.id)
                 if let result {
                     probes[song.id] = result
                 } else {
-                    errorMessage = "「\(song.name)」解析失败：换个音源或稍后再试"
+                    errorMessage = sourceName == nil
+                        ? "「\(song.name)」解析失败：所有启用音源都没返回地址"
+                        : "「\(song.name)」用指定音源「\(sourceName ?? "")」解析失败"
                 }
             }
         }
@@ -329,9 +334,12 @@ struct FerryConfirmSheet: View {
     let songs: [FerrySong]
     let quality: AudioQuality
     let preflights: [Int: FerryPreflight]
+    @Binding var sourceID: String?
+    @Binding var sourceName: String?
     let onConfirm: () -> Void
 
     @ObservedObject private var prefs = FerryPreferences.shared
+    @ObservedObject private var sources = CustomSourceStore.shared
     @Environment(\.dismiss) private var dismiss
 
     private var unmatched: Int {
@@ -365,9 +373,26 @@ struct FerryConfirmSheet: View {
                     Text("音质 \(quality.displayName) · 预计 \(FerryFormat.bytes(estimatedTotal))")
                 }
 
+                Section {
+                    Picker("音源", selection: Binding(
+                        get: { sourceID ?? "" },
+                        set: { newValue in
+                            sourceID = newValue.isEmpty ? nil : newValue
+                            sourceName = sources.sources.first { $0.id == newValue }?.name
+                        }
+                    )) {
+                        Text("自动（按启用顺序逐个尝试）").tag("")
+                        ForEach(sources.enabledSources) { source in
+                            Text(source.name).tag(source.id)
+                        }
+                    }
+                } footer: {
+                    Text("指定音源后只由它解析，失败不会自动换源；想批量稳妥就选自动。")
+                }
+
                 if unmatched > 0 {
                     Section {
-                        Label("其中 \(unmatched) 首在网易云曲库没有匹配，上传后没有封面和歌词，也不能收藏进歌单。",
+                        Label("其中 \(unmatched) 首在网易云曲库没有匹配：封面和歌词会写进文件，但歌手显示为灰色，也不能收藏进歌单。",
                               systemImage: "exclamationmark.triangle")
                             .font(.footnote)
                             .foregroundStyle(.orange)
