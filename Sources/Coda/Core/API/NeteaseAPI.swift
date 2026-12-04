@@ -1154,6 +1154,15 @@ enum NeteaseAPI {
                                            songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
     }
 
+    /// 曲库搜索：不跟随当前平台，始终走网易云 eapi。转存工具用它判断云盘匹配。
+    static func searchNeteaseCatalog(_ keywords: String, limit: Int = 10) async throws -> SearchResult {
+        guard client.isLoggedIn else { throw NeteaseAPIError.needLogin }
+        let resp = try await eapi(SearchResponse.self, "/cloudsearch/pc",
+                                  ["s": keywords, "type": 1, "limit": limit, "offset": 0, "total": true])
+        return resp.result ?? SearchResult(songs: nil, albums: nil, artists: nil, playlists: nil,
+                                           songCount: nil, albumCount: nil, artistCount: nil, playlistCount: nil)
+    }
+
     struct SearchSuggestResponse: Decodable {
         struct Body: Decodable {
             let songs: [Track]?
