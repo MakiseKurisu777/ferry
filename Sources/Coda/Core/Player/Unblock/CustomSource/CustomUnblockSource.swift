@@ -354,3 +354,26 @@ struct CustomUnblockSource: UnblockSource {
         return .file(Probe(header: header, byteCount: total))
     }
 }
+
+extension CustomUnblockSource {
+    /// 按用户排序逐个脚本解析，并返回实际应答的脚本名，供任务详情展示。
+    func resolveWithSource(_ query: UnblockQuery, quality: AudioQuality,
+                           store: CustomSourceStore = .shared) async throws -> (stream: UnblockStream, source: String) {
+        let scripts = await store.enabledSources
+        var firstError: Error?
+        for script in scripts {
+            try Task.checkCancellation()
+            do {
+                let (runtime, capabilities) = try await store.runtime(for: script.id)
+                let stream = try await Self.resolve(query, quality: quality, runtime: runtime, capabilities: capabilities)
+                return (stream, script.name)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                firstError = firstError ?? error
+            }
+        }
+        if let firstError { throw firstError }
+        throw UnblockMiss.noMatch
+    }
+}
