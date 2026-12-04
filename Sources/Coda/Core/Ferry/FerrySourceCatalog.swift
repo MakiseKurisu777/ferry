@@ -7,17 +7,18 @@ struct FerryRecommendedSource: Identifiable, Hashable {
     let note: String
     let mirrors: [String]
 
+    /// 2026-12-04 实测（周杰伦《晴天》，320k 优先，取回音频字节验证容器）。
     static let all: [FerryRecommendedSource] = [
-        .init(id: "xinglan", name: "星澜聚合", note: "mp3 320k，实测最快",
+        .init(id: "xinglan", name: "星澜聚合", note: "mp3 320k · 实测 10s 内出歌 · 首选",
               mirrors: mirrors(owner: "pdone", repo: "lx-music-source", path: "xinglan/latest.js")),
-        .init(id: "nianxin", name: "念心", note: "mp3，稳定",
+        .init(id: "nianxin", name: "念心", note: "flac · 实测 14s 出歌 · 想要无损选它",
               mirrors: mirrors(owner: "hwxlikemi", repo: "lxs", path: "念心音源-V1.0.1.js")),
-        .init(id: "fish", name: "Fish", note: "m4a 320k，备用",
-              mirrors: mirrors(owner: "pdone", repo: "lx-music-source", path: "fish/latest.js")),
-        .init(id: "qingliang", name: "轻量", note: "m4a 128k，兜底",
-              mirrors: mirrors(owner: "pdone", repo: "lx-music-source", path: "qingliang/latest.js")),
-        .init(id: "helloworld", name: "HelloWorld", note: "flac，偶尔超时",
+        .init(id: "helloworld", name: "HelloWorld", note: "mp3 128k · 实测 41s，慢但能出",
               mirrors: mirrors(owner: "pdone", repo: "lx-music-source", path: "helloworld/latest.js")),
+        .init(id: "fish", name: "Fish", note: "m4a 320k · 今天脚本下载不全，备用",
+              mirrors: mirrors(owner: "pdone", repo: "lx-music-source", path: "fish/latest.js")),
+        .init(id: "qingliang", name: "轻量", note: "m4a 128k · 今天没出这首歌，兜底",
+              mirrors: mirrors(owner: "pdone", repo: "lx-music-source", path: "qingliang/latest.js")),
     ]
 
     private static func mirrors(owner: String, repo: String, path: String) -> [String] {
