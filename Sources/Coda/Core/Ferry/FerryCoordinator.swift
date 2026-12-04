@@ -100,6 +100,7 @@ enum FerryFailure: LocalizedError {
     case emptyFile
     case durationMismatch(got: Double, expected: Double)
     case lowBitrate(Int)
+    case network(step: String, reason: String)
     case cancelled
 
     var errorDescription: String? {
@@ -114,6 +115,7 @@ enum FerryFailure: LocalizedError {
         case .durationMismatch(let got, let expected):
             return String(format: "时长不符（%.0f 秒 / 应为 %.0f 秒）", got, expected)
         case .lowBitrate(let rate): return "码率过低（\(rate / 1000) kbps）"
+        case .network(let step, let reason): return "\(step)失败：\(reason)"
         case .cancelled: return "已取消"
         }
     }
@@ -260,7 +262,7 @@ final class FerryCoordinator: ObservableObject {
         log(id, "音源「\(resolved.source)」返回 \(resolved.stream.title ?? resolved.stream.quality?.displayName ?? "未知音质")")
 
         update(id) { $0.phase = .downloading }
-        let file = try await download(resolved.stream.url, taskID: id, song: song)
+        let file = try await downloadWithRetry(url: resolved.stream.url, taskID: id, song: song)
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
 
         update(id) { $0.phase = .verifying }
@@ -274,10 +276,7 @@ final class FerryCoordinator: ObservableObject {
 
         update(id) { $0.phase = .uploading }
         log(id, "提交到网易云云盘")
-        try await NeteaseAPI.cloudUploadToNetease(
-            fileAt: file,
-            metadata: CloudUploadMetadata(title: song.name, artist: song.artists, album: song.album)
-        )
+        try await upload(file: file, song: song, taskID: id)
         update(id) {
             $0.phase = .done
             $0.finishedAt = Date()
@@ -306,6 +305,30 @@ final class FerryCoordinator: ObservableObject {
                 }
             }
             throw error
+        }
+    }
+
+    /// 下载同样对瞬时网络错误重试三次。
+    private func downloadWithRetry(url: URL, taskID: UUID, song: FerrySong) async throws -> URL {
+        var attempt = 0
+        while true {
+            do {
+                return try await download(url, taskID: taskID, song: song)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                attempt += 1
+                let diagnosis = Self.diagnose(error)
+                if attempt >= 3 || !diagnosis.transient {
+                    if diagnosis.transient || (error as NSError).domain == NSURLErrorDomain {
+                        throw FerryFailure.network(step: "下载", reason: diagnosis.text)
+                    }
+                    throw error
+                }
+                let wait = attempt * 3
+                log(taskID, "下载第 \(attempt) 次失败（\(diagnosis.text)），\(wait) 秒后重试")
+                try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000)
+            }
         }
     }
 
@@ -355,6 +378,58 @@ final class FerryCoordinator: ObservableObject {
         } catch {
             let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             log(taskID, "标签写入失败，仍继续上传：\(reason)")
+        }
+    }
+
+    /// 云盘上传：域名解析/超时/连接中断这类瞬时网络错误自动重试三次。
+    private func upload(file: URL, song: FerrySong, taskID: UUID) async throws {
+        let metadata = CloudUploadMetadata(title: song.name, artist: song.artists, album: song.album)
+        var attempt = 0
+        while true {
+            do {
+                try await NeteaseAPI.cloudUploadToNetease(fileAt: file, metadata: metadata)
+                return
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                attempt += 1
+                let diagnosis = Self.diagnose(error)
+                if attempt >= 3 || !diagnosis.transient {
+                    throw FerryFailure.network(step: "上传", reason: diagnosis.text)
+                }
+                let wait = attempt * 3
+                log(taskID, "上传第 \(attempt) 次失败（\(diagnosis.text)），\(wait) 秒后重试")
+                try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000)
+            }
+        }
+    }
+
+    /// 把 URLError 翻成中文并判断是否值得重试。
+    static func diagnose(_ error: Error) -> (text: String, transient: Bool) {
+        let ns = error as NSError
+        guard ns.domain == NSURLErrorDomain else {
+            return ((error as? LocalizedError)?.errorDescription ?? error.localizedDescription, false)
+        }
+        let host = (ns.userInfo[NSURLErrorFailingURLStringErrorKey] as? String)
+            .flatMap { URL(string: $0)?.host }
+        let suffix = host.map { "（\($0)）" } ?? ""
+        switch URLError.Code(rawValue: ns.code) {
+        case .cannotFindHost, .dnsLookupFailed:
+            return ("域名解析失败，DNS 查不到该主机\(suffix)", true)
+        case .timedOut:
+            return ("请求超时\(suffix)", true)
+        case .networkConnectionLost:
+            return ("连接被中断\(suffix)", true)
+        case .cannotConnectToHost:
+            return ("无法连接到服务器\(suffix)", true)
+        case .notConnectedToInternet:
+            return ("设备没有联网", false)
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate:
+            return ("HTTPS 握手失败\(suffix)", false)
+        case .badServerResponse:
+            return ("服务器返回异常\(suffix)", true)
+        default:
+            return ("网络错误 \(ns.code)\(suffix)", false)
         }
     }
 
