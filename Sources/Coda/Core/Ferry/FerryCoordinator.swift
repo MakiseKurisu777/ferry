@@ -11,6 +11,7 @@ enum FerryPhase: Equatable {
     case resolving
     case downloading
     case verifying
+    case tagging
     case uploading
     case done
     case failed
@@ -21,6 +22,7 @@ enum FerryPhase: Equatable {
         case .resolving: return "解析音源"
         case .downloading: return "下载音频"
         case .verifying: return "校验文件"
+        case .tagging: return "写入封面歌词"
         case .uploading: return "上传云盘"
         case .done: return "已完成"
         case .failed: return "失败"
@@ -33,6 +35,7 @@ enum FerryPhase: Equatable {
         case .resolving: return "antenna.radiowaves.left.and.right"
         case .downloading: return "arrow.down.circle"
         case .verifying: return "checkmark.shield"
+        case .tagging: return "photo.badge.plus"
         case .uploading: return "icloud.and.arrow.up"
         case .done: return "checkmark.circle.fill"
         case .failed: return "exclamationmark.triangle.fill"
@@ -59,6 +62,10 @@ struct FerryTask: Identifiable {
     var speed: Double = 0
     var sourceName: String?
     var servedQuality: String?
+    /// 用户在确认单里指定的音源；nil 表示按启用顺序自动尝试。
+    var preferredSourceID: String?
+    var preferredSourceName: String?
+    var tagged: String?
     var log: [FerryLogEntry] = []
     var error: String?
     var startedAt = Date()
@@ -142,7 +149,8 @@ final class FerryCoordinator: ObservableObject {
 
     /// Returns how many were queued and how many were skipped as duplicates.
     @discardableResult
-    func enqueue(_ songs: [FerrySong], quality: AudioQuality) async -> (queued: Int, skipped: Int) {
+    func enqueue(_ songs: [FerrySong], quality: AudioQuality,
+                 sourceID: String? = nil, sourceName: String? = nil) async -> (queued: Int, skipped: Int) {
         guard !songs.isEmpty else { return (0, 0) }
         if FerryPreferences.shared.skipDuplicates {
             await loadCloudIndexIfNeeded()
@@ -154,7 +162,9 @@ final class FerryCoordinator: ObservableObject {
                 skipped += 1
                 continue
             }
-            let task = FerryTask(id: UUID(), song: song, quality: quality)
+            var task = FerryTask(id: UUID(), song: song, quality: quality)
+            task.preferredSourceID = sourceID
+            task.preferredSourceName = sourceName
             tasks.insert(task, at: 0)
             queue.append(task.id)
             batchIDs.insert(task.id)
@@ -237,7 +247,7 @@ final class FerryCoordinator: ObservableObject {
 
         update(id) { $0.phase = .resolving }
         log(id, "开始解析「\(song.name)」")
-        let resolved = try await resolve(song, quality: quality(for: id))
+        let resolved = try await resolve(song, quality: quality(for: id), only: preferredSourceID(for: id))
         try Task.checkCancellation()
 
         if let bitrate = resolved.stream.bitrate, bitrate < 96_000 {
@@ -258,6 +268,10 @@ final class FerryCoordinator: ObservableObject {
         log(id, "校验通过（\(Self.sizeText(fileSize(file)))）")
         try Task.checkCancellation()
 
+        update(id) { $0.phase = .tagging }
+        await embedTags(file: file, song: song, taskID: id)
+        try Task.checkCancellation()
+
         update(id) { $0.phase = .uploading }
         log(id, "提交到网易云云盘")
         try await NeteaseAPI.cloudUploadToNetease(
@@ -273,7 +287,8 @@ final class FerryCoordinator: ObservableObject {
         invalidateCloudIndex()
     }
 
-    private func resolve(_ song: FerrySong, quality: AudioQuality) async throws -> (stream: UnblockStream, source: String) {
+    private func resolve(_ song: FerrySong, quality: AudioQuality,
+                         only scriptID: String?) async throws -> (stream: UnblockStream, source: String) {
         let source = CustomUnblockSource()
         guard await source.isAvailable() else { throw FerryFailure.noSource }
         var query = UnblockQuery(origin: .qq, title: song.name, artists: song.artistList,
@@ -282,7 +297,7 @@ final class FerryCoordinator: ObservableObject {
         query.qqMediaMid = song.mediaMid
         query.platformSongID = song.id
         do {
-            return try await source.resolveWithSource(query, quality: quality)
+            return try await source.resolveWithSource(query, quality: quality, only: scriptID)
         } catch {
             if let miss = error as? UnblockMiss {
                 switch miss {
@@ -325,6 +340,22 @@ final class FerryCoordinator: ObservableObject {
         let destination = directory.appendingPathComponent(Self.safeFileName(song.displayName) + "." + ext)
         try FileManager.default.moveItem(at: temporary, to: destination)
         return destination
+    }
+
+    /// 把封面与歌词写进音频文件：云盘对未匹配曲库的歌曲只认文件内嵌标签。
+    private func embedTags(file: URL, song: FerrySong, taskID: UUID) async {
+        let cover = await FerryAssets.cover(for: song)
+        let lyrics = await FerryAssets.lyrics(for: song)
+        let metadata = FerryTagger.Metadata(title: song.name, artist: song.artists,
+                                            album: song.album, lyrics: lyrics, cover: cover)
+        do {
+            let result = try await FerryTagger.write(metadata, to: file)
+            update(taskID) { $0.tagged = result }
+            log(taskID, "已写入标签：\(result)")
+        } catch {
+            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            log(taskID, "标签写入失败，仍继续上传：\(reason)")
+        }
     }
 
     private func verify(file: URL, song: FerrySong) async throws {
@@ -404,6 +435,10 @@ final class FerryCoordinator: ObservableObject {
 
     private func song(for id: UUID) -> FerrySong? {
         tasks.first(where: { $0.id == id })?.song
+    }
+
+    private func preferredSourceID(for id: UUID) -> String? {
+        tasks.first(where: { $0.id == id })?.preferredSourceID
     }
 
     private func quality(for id: UUID) -> AudioQuality {
