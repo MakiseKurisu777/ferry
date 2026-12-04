@@ -47,12 +47,12 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP/Info.plist" || true
           mkdir -p "$RUNNER_TEMP/payload/Payload"
           cp -R "$APP" "$RUNNER_TEMP/payload/Payload/"
-          (cd "$RUNNER_TEMP/payload" && zip -qry "$GITHUB_WORKSPACE/CodaTransfer-unsigned.ipa" Payload)
-          ls -lh "$GITHUB_WORKSPACE/CodaTransfer-unsigned.ipa"
+          (cd "$RUNNER_TEMP/payload" && zip -qry "$GITHUB_WORKSPACE/Ferry-unsigned.ipa" Payload)
+          ls -lh "$GITHUB_WORKSPACE/Ferry-unsigned.ipa"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CodaTransfer-unsigned
-          path: CodaTransfer-unsigned.ipa
+          name: Ferry-unsigned
+          path: Ferry-unsigned.ipa
           retention-days: 30
