@@ -9,13 +9,17 @@ struct FerryRecommendedSource: Identifiable, Hashable {
 
     /// 2026-12-04 实测（周杰伦《晴天》，320k 优先，取回音频字节验证容器）。
     static let all: [FerryRecommendedSource] = [
-        .init(id: "nianxin", name: "念心", note: "flac · 实测 8s 出歌 · 首选",
+        .init(id: "jiexiang", name: "杰翔", note: "mp3 320k · 实测 3s 出歌 · 最快",
+              mirrors: mirrors(owner: "haonanren118", repo: "jiexiang-Music-Source", path: "杰翔音乐源.js")),
+        .init(id: "nianxin", name: "念心", note: "flac · 实测 8s 出歌",
               mirrors: mirrors(owner: "hwxlikemi", repo: "lxs", path: "念心音源-V1.0.1.js")),
-        .init(id: "xinglan", name: "星澜聚合", note: "mp3 320k · 实测 21s · mp3 最稳",
+        .init(id: "xinglan", name: "星澜聚合", note: "mp3 320k · 实测 21s",
               mirrors: mirrors(owner: "pdone", repo: "lx-music-source", path: "xinglan/latest.js")),
-        .init(id: "helloworld", name: "HelloWorld", note: "mp3 128k · 实测 41s · 备用",
+        .init(id: "1010", name: "1010", note: "flac · 实测 37s",
+              mirrors: mirrors(owner: "Lingeng27", repo: "lx-music-1010-source", path: "1010.js")),
+        .init(id: "helloworld", name: "HelloWorld", note: "mp3 128k · 实测 41s",
               mirrors: mirrors(owner: "pdone", repo: "lx-music-source", path: "helloworld/latest.js")),
-        .init(id: "hyw", name: "HYW", note: "flac · 实测 114s · 慢但能出无损",
+        .init(id: "hyw", name: "HYW", note: "flac · 实测 114s · 慢但稳",
               mirrors: mirrors(owner: "pdone", repo: "lx-music-source", path: "hyw/latest.js")),
         .init(id: "fish", name: "Fish", note: "m4a 320k · 今天脚本下载不全",
               mirrors: mirrors(owner: "pdone", repo: "lx-music-source", path: "fish/latest.js")),
