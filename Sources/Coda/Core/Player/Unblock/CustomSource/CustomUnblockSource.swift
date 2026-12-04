@@ -358,6 +358,7 @@ struct CustomUnblockSource: UnblockSource {
 extension CustomUnblockSource {
     /// 按用户排序逐个脚本解析，并返回实际应答的脚本名，供任务详情展示。
     /// 传入 `only` 时只允许该脚本应答，用于「指定音源」转存。
+    @MainActor
     func resolveWithSource(_ query: UnblockQuery, quality: AudioQuality, only scriptID: String? = nil,
                            store: CustomSourceStore = .shared) async throws -> (stream: UnblockStream, source: String) {
         var scripts = await store.enabledSources
